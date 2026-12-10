@@ -1,7 +1,7 @@
 {
   "name": "x402-classes",
   "version": "0.1.0",
-  "description": "Class and session booking server — fitness studios and workshop hosts sell seats per-class via x402",
+  "description": "x402-classes is a self-hosted TypeScript Express server that sells class and workshop seats for $0.05 in USDC over x402 on Base or Solana and returns a seat number, calendar invite and signed QR pass in the paid response.",
   "type": "module",
   "license": "Apache-2.0",
   "author": "nirholas <nichxbt@gmail.com>",
@@ -15,18 +15,21 @@
   },
   "keywords": [
     "x402",
+    "http-402",
     "micropayments",
     "usdc",
     "solana",
     "base",
     "ai-agents",
     "agentic-commerce",
-    "http-402",
-    "classes",
+    "booking",
+    "class-booking",
+    "ticketing",
+    "qr-pass",
     "fitness",
     "workshops",
-    "ticketing",
-    "qr-pass"
+    "express",
+    "typescript"
   ],
   "main": "dist/server.js",
   "scripts": {

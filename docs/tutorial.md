@@ -12,7 +12,7 @@ cd x402-classes
 npm install
 ```
 
-Requirements: Node 18+.
+Requirements: Node `^22.20.0 || >=24.5.0`.
 
 ## 2. Configure
 

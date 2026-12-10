@@ -1,20 +1,19 @@
 # x402-classes
 
-> Class and session booking server: fitness studios and workshop hosts sell seats per-class via x402
+> x402-classes is a self-hosted TypeScript Express server that sells class and workshop seats for $0.05 in USDC over x402 on Base or Solana and returns a seat number, calendar invite and signed QR pass in the paid response.
 
 x402-classes is an open-source repository by nirholas, part of the three.ws ecosystem.
 
 ## Docs
 
 - [README](https://github.com/nirholas/x402-classes/blob/HEAD/README.md): install, usage and reference
-- [Why x402 for this](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#why-x402-for-this)
-- [Quickstart](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#quickstart)
+- [Install and run](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#install-and-run)
+- [Payment requirements](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#payment-requirements)
 - [API](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#api)
-- [How x402 works](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#how-x402-works)
-- [The QR pass](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#the-qr-pass)
-- [Real backend / configuration](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#real-backend-configuration)
-- [Human checkout](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#human-checkout)
-- [For AI agents](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#for-ai-agents)
+- [Configuration](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#configuration)
+- [FAQ](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#faq)
+- [More](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#more)
+- [License](https://github.com/nirholas/x402-classes/blob/HEAD/README.md#license)
 - [AGENTS.md](https://github.com/nirholas/x402-classes/blob/HEAD/AGENTS.md): guidance for coding agents
 - [Full text for LLMs](https://github.com/nirholas/x402-classes/blob/HEAD/llms-full.txt): the README inlined
 

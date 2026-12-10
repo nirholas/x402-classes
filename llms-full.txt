@@ -1,189 +1,119 @@
 # x402-classes
 
-> Class and session booking server: fitness studios and workshop hosts sell seats per-class via x402
+x402-classes is a self-hosted TypeScript Express server that lets a studio or workshop host sell class seats for $0.05 each in USDC over x402 (HTTP 402) on Base or Solana, and returns the whole ticket (seat number, class details, a calendar invite and a signed QR pass) in the paid response. The timetable, roster and pass checks are free.
 
-# x402-classes
+You describe your timetable in `config/classes.json`. The repo ships with a demo studio ("Studio 402", four invented recurring classes at a made-up address), so edit that file before selling anything. Enrollments are saved to `data/enrollments.json` on the server's disk; there is no database.
 
-**Sell class seats one at a time, to agents and humans**: a self-hosted booking
-server for fitness studios, dance schools, and workshop hosts, payable with
-[x402](https://x402.org) micropayments. The timetable is **free** to read; $0.05
-buys a seat, and the payment returns the whole ticket: seat number, class
-details, calendar invite, and a **signed QR pass** the door can scan: in the same
-HTTP response.
+## Install and run
 
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![x402](https://img.shields.io/badge/payments-x402%20%C2%B7%20USDC-0052ff.svg)](https://x402.org)
-[![rails](https://img.shields.io/badge/rails-Base%20%2B%20Solana-14f195.svg)](#how-x402-works)
-[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-0052ff.svg)](https://nirholas.github.io/x402-classes/)
-
-## Why x402 for this
-
-Class booking platforms want a monthly fee, a merchant account, and a signup
-funnel that no agent can navigate. The unit being sold here is tiny and
-discrete: one seat, one class: which is exactly the shape x402 fits: the
-transaction *is* the authentication, so any wallet pays $0.05 and walks away with
-a ticket, no account and no card on file. Making the schedule free and the seat
-paid means agents can plan for nothing and only spend when they commit, and the
-studio never handles card data or platform fees.
-
-## Quickstart
+Needs Node `^22.20.0 || >=24.5.0`.
 
 ```bash
-git clone https://github.com/nirholas/x402-classes
-cd x402-classes && npm install
-
-# your timetable, capacities and pass policy live in config/classes.json
-npm run dev
+git clone https://github.com/nirholas/x402-classes && cd x402-classes
+npm install
+cp .env.example .env     # then set SIGNING_SECRET
+npm run dev              # http://localhost:4023
 ```
 
-The server ships with the suite's public receive addresses so it runs out of the
-box. Set `PAY_TO_ADDRESS` (Base) and `SOLANA_PAY_TO_ADDRESS` (Solana) in `.env`
-to receive the payments yourself.
-
-Then, in another terminal, run the full agent flow (schedule → enroll → verify):
+Read the free timetable, then try the paid route unpaid to get the `402` challenge:
 
 ```bash
-PRIVATE_KEY=0xFundedBaseSepoliaKey npm run client
+curl -s http://localhost:4023/schedule | head -c 600
+curl -i -X POST http://localhost:4023/enroll/vinyasa-am@2026-12-14 \
+  -H 'Content-Type: application/json' -d '{"name":"Ada"}'
 ```
 
-Fund the client wallet with testnet USDC at
-[faucet.circle.com](https://faucet.circle.com). Open <http://localhost:4023> for
-the human checkout demo.
+The full paid flow (schedule, enroll, verify, forged-pass rejection) from a Base Sepolia wallet holding test USDC ([faucet](https://faucet.circle.com)):
+
+```bash
+PRIVATE_KEY=0x... npm run client
+```
+
+## Payment requirements
+
+`POST /enroll/:classId` costs `$0.05` (50000 atomic USDC). The unpaid response is `402` with `x402Version: 1`, scheme `exact`, `maxTimeoutSeconds: 300` and one `accepts` entry per rail. Read from `src/payments.ts`:
+
+| Rail | Network (default) | Facilitator (default) | Override |
+|---|---|---|---|
+| EVM | `base-sepolia` (testnet) | `https://x402.org/facilitator` | `NETWORK=base`, `FACILITATOR_URL` |
+| Solana | `solana` (**mainnet**) | `https://facilitator.payai.network` | `SOLANA_NETWORK=devnet`, `SOLANA_FACILITATOR_URL`, `SOLANA_RPC_URL` |
+
+The rails do not default alike: Base starts on testnet, Solana starts on mainnet, and only the exact value `devnet` switches Solana (the `mainnet-beta` in `.env.example` is the same as unset). `payTo` defaults to the suite's public receive addresses (`PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS`); the server prints a note at startup while both are defaults.
+
+Unlike most services in the suite, this paywall settles last: it verifies the payment, runs the handler, and settles only if the handler answered `2xx`. A full class, a closed enrollment or an unknown class id is therefore never charged. If settlement fails after a seat was assigned, the seat is released.
 
 ## API
 
-| Route | Price | What you get back |
+| Route | Price | What it does |
 |---|---|---|
-| `GET /schedule` | free | The class calendar with live seat counts: sessions, instructors, rooms, `seatsLeft`, `enrollmentOpen` |
-| `POST /enroll/:classId` | $0.05 | `{passId, seatNumber, classDetails, holder, seatsLeftAfter, pass: {token, verifyUrl, expiresAt, qrSvgDataUri}, ics (base64 invite), signature}` |
-| `GET /verify/:token` | free | Pass validation for the door: `valid`, payload, check-in status, session |
-| `POST /check-in/:token` | free | Marks a pass used; re-scans report `alreadyCheckedIn` |
-| `GET /roster/:classId` | free | Seats sold: seat number, holder name, check-in status |
-| `GET /classes/:classId`, `GET /info`, `GET /health`, `GET /.well-known/x402` | free | Session detail / studio profile / liveness / machine-readable payment manifest |
+| `POST /enroll/:classId` | $0.05 | Body `{name, email?}`. Assigns the lowest free seat and returns `passId`, `seatNumber`, `classDetails`, `pass` (`token`, `verifyUrl`, `qrSvgDataUri`, `expiresAt`), `ics` (base64), `signature` |
+| `GET /schedule` | free | Sessions for the next `scheduleWindowDays` (14 in the demo config) with `seatsLeft`; query `class`, `date`, `days` |
+| `GET /classes/:classId` | free | One session |
+| `GET /roster/:classId` | free | Seat number, holder name and status per seat; no email |
+| `GET /verify/:token` | free | Checks a pass signature, expiry and that it is still on the roster |
+| `POST /check-in/:token` | free | Marks a valid pass as used; a repeat reports `alreadyCheckedIn` |
+| `GET /info`, `GET /health`, `GET /.well-known/x402` | free | Studio and pass policy, liveness, discovery manifest |
 
-Class ids are `<templateId>@<YYYY-MM-DD>`: e.g. `vinyasa-am@2026-08-10`. Take
-them from `/schedule`.
+Class ids are `<templateId>@<YYYY-MM-DD>`, for example `vinyasa-am@2026-12-14`; take them from `/schedule`. Field reference: [docs/api.md](docs/api.md), [skill.md](skill.md), [openapi.json](openapi.json).
 
-Full reference: [docs/api.md](docs/api.md) · [openapi.json](openapi.json)
+## Configuration
 
-## How x402 works
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `4023` | Listen port |
+| `SIGNING_SECRET` | public dev string | HMAC key for passes and receipts; set it before selling |
+| `CLASSES_CONFIG` | `config/classes.json` | Studio, classes, capacities, enrollment cutoff, pass policy |
+| `DATA_DIR` | `data` | Where `enrollments.json` is written |
+| `PUBLIC_BASE_URL` | request host | Origin used in QR verify URLs and the 402 `resource` |
+| `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` | suite public receive addresses | Where fees are paid |
+| `NETWORK`, `SOLANA_NETWORK` | `base-sepolia`, `solana` (mainnet) | Payment networks |
+| `FACILITATOR_URL`, `SOLANA_FACILITATOR_URL`, `SOLANA_RPC_URL` | x402.org, PayAI, public Solana RPC | Facilitators and RPC |
 
-**Pay in USDC on Base or Solana: your client picks the rail.**
+## FAQ
 
-1. Client calls the paid route with no payment → server answers **`402 Payment
-   Required`** with an `accepts[]` array holding **both rails**: USDC on Base
-   (`base-sepolia` by default) and USDC on Solana, each with amount, token
-   address, and recipient.
-2. Client picks one and signs: EVM: an EIP-3009 `transferWithAuthorization`;
-   Solana: an SPL `transferChecked`: then retries with the **`X-PAYMENT`**
-   header.
-3. The facilitator for that rail **verifies and settles** on the chosen chain:    x402.org's for Base, PayAI's for Solana (each overridable by env; no public
-   facilitator settles both).
-4. Server responds **`200`** with the purchased artifact in the body and a
-   settlement receipt in **`X-PAYMENT-RESPONSE`**.
+### What is x402-classes?
 
-Settlement is deliberately last: the payment only settles when the route returns
-`2xx`, so a class that filled up between the client's `/schedule` read and its
-enrollment returns `409 CLASS_FULL` and never charges the payer.
+A booking server for fitness studios, dance schools and workshop hosts. An agent or a person reads the free timetable, pays $0.05 for one seat in a session, and gets a QR pass back immediately, with no account and no card on file.
 
-No API keys, no invoices, no minimums: each request pays for itself. Raw
-wire-level walkthrough: [examples/curl.md](examples/curl.md).
+### Am I charged if the class is full or enrollment is closed?
 
-## The QR pass
+No. The payment is verified first but settled only after the handler returns `2xx`, so `409 CLASS_FULL`, `409 ENROLLMENT_CLOSED`, `409 CLASS_STARTED`, `404 UNKNOWN_CLASS` and `400 INVALID_NAME` do not move money. Enrollment closes `enrollmentClosesMinutes` (15 in the demo config) before the start. A settlement failure also releases the seat.
 
-The paid response includes a self-contained ticket:
+### How does the QR pass work?
 
-```
-pass.token = base64url(canonical JSON payload) + "." + hex HMAC-SHA256
-```
+The pass token is `base64url(canonical JSON)` plus `.` plus an HMAC-SHA256 of that payload. The payload holds the pass id, class id, seat, holder name, start and expiry times and studio name. `GET /verify/:token` checks the signature, that the pass has not expired (it expires when the class ends) and that it is still on the roster. A scanner that holds `SIGNING_SECRET` can check the signature offline.
 
-The payload carries `passId`, `classId`, `seatNumber`, `holder`, `startsAt`,
-`expiresAt`, and the studio name. Because it is signed rather than looked up, a
-**door scanner holding `SIGNING_SECRET` can validate a pass with no network at
-all**: useful in a basement studio: and reconcile against
-`GET /roster/:classId` later. Everyone else uses the free `GET /verify/:token`.
+### Is `SIGNING_SECRET` important?
 
-`pass.qrSvgDataUri` is that verification URL rendered as a QR code, inline as an
-SVG data URI: drop it straight into `<img src="…">`, or `base64 -d` it to a file.
-Tampering with a single character invalidates the HMAC, and passes stop
-validating when the class ends.
+Yes. If it is unset the server uses a public development string compiled into `src/sign.ts`, and anyone who has read the repo can mint a signature that passes. Note that `.env.example` contains a placeholder value, not a secret: replace it. `GET /verify` also requires the pass id to be on the roster, which limits what a forged signature can do, but do not rely on that.
 
-## Real backend / configuration
+### Who can check a pass in?
 
-This server sells **real inventory you configure**: there are no fixtures and no
-external API keys:
+Anyone holding the token. `POST /check-in/:token` is free and unauthenticated, so treat the QR as a bearer ticket and do not publish it.
 
-- `config/classes.json`: your studio profile, recurring class templates (days,
-  time, duration, capacity, instructor, room), the published schedule window, the
-  enrollment cutoff, and the pass policy.
-- Enrollments persist to `data/enrollments.json` (file-based, no database). Seats
-  are assigned as the lowest free number, so a released seat is reused.
-- `SIGNING_SECRET`: **set this before selling anything real.** It mints the QR
-  passes; anyone who knows it can forge a ticket. A dev default is baked in so the
-  demo runs.
-- `PUBLIC_BASE_URL`: set in production so QR codes resolve to your public origin
-  rather than `localhost`.
-- Payment addresses: `PAY_TO_ADDRESS` (Base) and `SOLANA_PAY_TO_ADDRESS`
-  (Solana). Both default to the suite's public receive addresses so the demo runs
-  unconfigured: the server prints a reminder while the defaults are active.
-- Facilitators are per-rail: `FACILITATOR_URL` (EVM, default x402.org) and
-  `SOLANA_FACILITATOR_URL` (Solana, default PayAI). No public facilitator settles
-  both chains.
-- Mainnet: `NETWORK=base` + a production EVM `FACILITATOR_URL`. Solana defaults to
-  mainnet; `SOLANA_NETWORK=devnet` switches it. Use a dedicated `SOLANA_RPC_URL`
-  in production.
+### Does it handle refunds, waitlists or cancellations?
 
-Seats are **non-refundable** once the pass is issued: unlike the refundable-hold
-services elsewhere in the suite. The policy text customers see lives in
-`passPolicy` and is returned with every schedule and every ticket.
+No. Seats are non-refundable once issued (the `passPolicy` text says so), and there is no waitlist or cancel route. The only seat release is the automatic rollback when settlement fails.
 
-All variables: [.env.example](.env.example)
+### What time zone are classes in?
 
-## Human checkout
+The server's. Start times are built from `config` dates and times in the server's local zone, and `studio.timezone` is only displayed. Run the process in the studio's time zone.
 
-`public/index.html` is a studio-style checkout: browse the free timetable, tap a
-class with seats left, pay with the drop-in
-[`@three-ws/x402-payment-modal`](https://www.npmjs.com/package/@three-ws/x402-payment-modal)
-(loaded from CDN), and the QR pass renders on screen with the seat number. The
-modal reads the dual-rail 402 and offers **Phantom/Solflare/Backpack on Solana or
-MetaMask on Base** automatically. It also brings **SIWX wallet re-entry** (a wallet
-that already paid signs back in instead of reconnecting) and **client-side
-spending caps** (per-call / hourly / daily), so a regular doesn't re-approve every
-class.
+### Can I run more than one instance?
 
-The Solana browser path needs one small server route: Phantom signs serialized
-transactions, so the SPL transfer has to be built somewhere. `src/checkout.ts`
-mounts the package's own Express adapter at `/api/x402-checkout`; if the optional
-peer deps aren't installed, that path degrades and the Base path keeps working.
-Agent clients build their own transaction and never touch it.
+Not safely. Enrollments live in one JSON file loaded into memory at start, so two instances would sell the same seat.
 
-## For AI agents
+### Which networks do I pay on, and which are real money?
 
-- **[skill.md](skill.md)**: agent-facing service description (endpoints, prices,
-  schemas, both payment rails).
-- **[/.well-known/x402](public/.well-known/x402)**: machine-readable manifest
-  served by the app; indexable by [x402scan.com](https://x402scan.com), the x402
-  Bazaar, and [agentic.market](https://agentic.market). Deploy publicly and
-  submit your base URL to be discovered.
-- **MCP**: wrap the endpoints as Claude tools in ~70 lines: see
-  [examples/mcp-tool.md](examples/mcp-tool.md). The QR arrives as a data URI, so
-  an assistant can show it inline.
-- **Client**: [examples/agent-client.ts](examples/agent-client.ts) is the
-  complete read-enroll-verify loop via `x402-fetch`, including a forged-pass
-  rejection, with the Solana alternative documented inline.
-- Agent guide: [docs/agents.md](docs/agents.md)
+USDC on Base (`base-sepolia` by default) or Solana (`solana` mainnet by default). Set `SOLANA_NETWORK=devnet` for a safe first run. The default `payTo` addresses belong to the suite, not to you, so set your own before charging anyone.
 
-## Docs
+### Does it have a test suite?
 
-Site: **<https://nirholas.github.io/x402-classes/>** · [Tutorial](docs/tutorial.md)
-· [API reference](docs/api.md) · [For agents](docs/agents.md)
+No. `npm run build` type-checks with `tsc`, and `npm run client` runs the paid flow against a running server.
 
-Part of the [x402 Suite](https://github.com/nirholas/x402-suite).
+## More
 
-## Support
-
-Questions, integration help, or a bug report: **nichxbt@gmail.com**: or open an
-[issue](https://github.com/nirholas/x402-classes/issues).
+Agent-facing docs: [skill.md](skill.md), `GET /.well-known/x402` on a running server, [examples/mcp-tool.md](examples/mcp-tool.md), [examples/curl.md](examples/curl.md). The demo page at `public/index.html` is a browser checkout using the optional `@three-ws/x402-payment-modal` package (Phantom, Solflare or Backpack on Solana, MetaMask on Base); the Solana browser path mounts a helper at `/api/x402-checkout` and is skipped if the package is missing. Docs site: [nirholas.github.io/x402-classes](https://nirholas.github.io/x402-classes/) ([tutorial](https://nirholas.github.io/x402-classes/tutorial.md), [API](https://nirholas.github.io/x402-classes/api.md), [agents](https://nirholas.github.io/x402-classes/agents.md)). Part of the [x402 Suite](https://github.com/nirholas/x402-suite). Contact: nichxbt@gmail.com.
 
 ## License
 
