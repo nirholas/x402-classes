@@ -73,21 +73,24 @@ curl -si -X POST "http://localhost:4023/enroll/vinyasa-am@2026-08-10" \
   -H 'content-type: application/json' -d '{"name":"Ada"}' | head -20
 ```
 
-You get `HTTP/1.1 402 Payment Required` and a JSON body whose `accepts[]` array
+You get `HTTP/1.1 402 Payment Required` with the x402 v2 challenge in the base64
+`PAYMENT-REQUIRED` header and, as the same object, in the JSON body. Its
+`accepts[]` array
 has **two entries** — one per rail:
 
 ```bash
 curl -s -X POST "http://localhost:4023/enroll/vinyasa-am@2026-08-10" \
-  | jq '.accepts[] | {network, payTo, asset, maxAmountRequired}'
+  | jq '.accepts[] | {network, payTo, asset, amount}'
 ```
 
 ```json
-{ "network": "base-sepolia", "payTo": "0x40252CFD…", "asset": "0x036CbD53…", "maxAmountRequired": "50000" }
-{ "network": "solana",       "payTo": "WwwuGbqH…",  "asset": "EPjFWdd5…",  "maxAmountRequired": "50000" }
+{ "network": "eip155:84532",                            "payTo": "0x40252CFD…", "asset": "0x036CbD53…", "amount": "50000" }
+{ "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "payTo": "WwwuGbqH…",  "asset": "4zMMC9sr…",  "amount": "50000" }
 ```
 
 Each entry states the exact amount (atomic USDC units, 6 decimals), the token
-address, the recipient, and the network. This is the whole protocol: the 402 *is*
+address, the recipient, and the network as a CAIP-2 id (`eip155:84532` is Base
+Sepolia, `solana:EtWTRABZ…` is Solana Devnet). This is the whole protocol: the 402 *is*
 the price list, and it quotes in two currencies of the same dollar.
 
 ## 5. Fund a client wallet
@@ -98,8 +101,8 @@ fund it with **Base Sepolia USDC** from <https://faucet.circle.com>. A few cents
 worth is plenty.
 
 **Solana rail:** any wallet holding USDC works — Phantom in the browser demo, or
-a keypair in an agent. Set `SOLANA_NETWORK=devnet` to test against devnet USDC
-instead of mainnet.
+a keypair in an agent. With the default `NETWORK=base-sepolia` the Solana rail is
+Devnet, so use Devnet USDC (also from <https://faucet.circle.com>).
 
 ## 6. Buy a seat
 
@@ -113,7 +116,7 @@ PRIVATE_KEY=0xYourFundedKey npm run client
 2. pick the first session with seats left and enrollment still open,
 3. pay **$0.05** for `POST /enroll/:classId`,
 4. print the artifact — seat number, class details, pass token, verification URL
-   — plus the decoded `X-PAYMENT-RESPONSE` settlement receipt, which names the
+   — plus the decoded `PAYMENT-RESPONSE` settlement receipt, which names the
    rail and the transaction,
 5. write `<passId>.ics` and `<passId>.svg` to disk,
 6. validate the pass through the free `/verify` endpoint — then flip one
@@ -169,18 +172,19 @@ transactions, so the SPL transfer has to be built server-side). `src/checkout.ts
 mounts it at `/api/x402-checkout`; if its optional peer deps are missing the
 banner says `Solana browser checkout: disabled` and the Base path still works.
 Agent clients paying on Solana never touch that route — they build their own
-transaction, and verification/settlement go through the rail's facilitator
+transaction, and verification/settlement go through the same facilitator
 either way.
 
 ## 10. Going to mainnet
 
-1. Set `NETWORK=base` (the Solana rail already defaults to mainnet — set
-   `SOLANA_NETWORK=devnet` if you want it on devnet instead).
-2. Point `FACILITATOR_URL` at a production facilitator for Base (e.g. Coinbase
-   Developer Platform's x402 facilitator). The Solana rail settles through
-   `SOLANA_FACILITATOR_URL`, which defaults to PayAI's
-   (`https://facilitator.payai.network`) — no public facilitator handles both
-   chains.
+1. Set `NETWORK=base`. The Solana rail follows it to mainnet unless
+   `SOLANA_NETWORK` says otherwise.
+2. The facilitator follows too: with mainnet networks and no `FACILITATOR_URL`,
+   the server uses `https://facilitator.payai.network`, which settles Base and
+   Solana mainnet. To use another one, set `FACILITATOR_URL` to a facilitator
+   whose `/supported` lists x402 v2 `exact` for both networks; a rail it does not
+   list is left out of the 402 at startup. (`https://x402.org/facilitator` lists
+   only test networks.)
 3. Replace the public Solana RPC: set `SOLANA_RPC_URL` to a dedicated endpoint
    (Helius / Triton / QuickNode). The default is rate-limited and will fail
    under load.

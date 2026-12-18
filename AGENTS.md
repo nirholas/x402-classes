@@ -13,7 +13,8 @@ A self-hosted TypeScript Express server that sells class and workshop seats for 
 ## Layout
 
 - `src/server.ts`: Express app: JSON-error middleware, Solana checkout mount, paywall, static `public/`, free routes (`/schedule`, `/classes/:id`, `/roster/:id`, `/verify/:token`, `/check-in/:token`, `/info`, `/health`) and `POST /enroll/:classId`
-- `src/payments.ts`: Dual-rail x402 paywall that verifies, runs the handler, then settles only on a 2xx (rolls the seat back if settlement fails)
+- `src/payments.ts`: Dual-rail x402 v2 paywall that verifies, runs the handler, then settles only on a 2xx (rolls the seat back if settlement fails)
+- `src/x402.ts`: shared x402 v2 protocol layer (headers, CAIP-2 networks, facilitator, Bazaar extension); copied verbatim across the suite, do not edit here
 - `src/service.ts`: Schedule building, enrollment, pass verification, check-in, roster
 - `src/store.ts`: File-backed enrollment store (`data/enrollments.json`)
 - `src/pass.ts, src/sign.ts`: Pass token encoding, HMAC-SHA256 signing, QR SVG data URI
@@ -44,7 +45,7 @@ There is no test suite. `npm run build` type-checks with `tsc` and `npm run clie
 ## Rules
 
 - This paywall settles only after the handler returns 2xx, so 4xx and 5xx are not charged. Keep the handler free of side effects that cannot be rolled back, and keep `res.locals.x402Rollback` in step with anything the handler commits.
-- Base defaults to `base-sepolia` but Solana defaults to mainnet (only `SOLANA_NETWORK=devnet` switches it). Do not write that both rails default to test networks.
+- Both rails default to test networks: Base Sepolia, and Solana Devnet because Solana follows `NETWORK` unless `SOLANA_NETWORK` is set. One facilitator (`FACILITATOR_URL`, default x402.org on testnets, PayAI on mainnet) settles both rails.
 - Set `SIGNING_SECRET`; the default in `src/sign.ts` is public. Never log or commit it.
 - Class start times use the server's local time zone; `studio.timezone` is display only.
 - Enrollments are one in-memory copy of a JSON file, so run a single instance.

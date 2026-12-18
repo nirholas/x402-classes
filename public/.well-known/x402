@@ -1,5 +1,5 @@
 {
-  "x402Version": 1,
+  "x402Version": 2,
   "name": "x402-classes",
   "description": "Class and session booking server — fitness studios and workshop hosts sell seats per-class via x402",
   "resources": [
@@ -7,7 +7,7 @@
       "resource": "POST /enroll/:classId",
       "description": "Enroll in one class session. classId is <templateId>@<YYYY-MM-DD> (e.g. vinyasa-am@2026-08-10) — read GET /schedule (free) for valid ids and live seat counts. Body: {name, email?}. Returns the assigned seat number, full class details, a base64 ICS calendar invite, and a signed QR pass (token + verifyUrl + SVG data URI) — all in the 200 response.",
       "price": "$0.05",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "outputSchema": {
         "type": "object",
@@ -101,26 +101,26 @@
         }
       },
       "networks": [
-        "base-sepolia",
-        "solana"
+        "eip155:84532",
+        "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
       ],
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
           "assetSymbol": "USDC",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-          "maxAmountRequired": "50000",
+          "amount": "50000",
           "mimeType": "application/json"
         },
         {
           "scheme": "exact",
-          "network": "solana",
-          "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+          "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
           "assetSymbol": "USDC",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-          "maxAmountRequired": "50000",
+          "amount": "50000",
           "mimeType": "application/json"
         }
       ]
@@ -159,25 +159,23 @@
   "payment": {
     "protocol": "x402",
     "summary": "Pay in USDC on Base or Solana — your client picks the rail.",
-    "note": "Facilitators are per-rail — no public facilitator settles both chains.",
+    "note": "One facilitator verifies and settles both rails: x402.org on testnets (the default: Base Sepolia + Solana Devnet), PayAI on mainnet, or FACILITATOR_URL. The live rails are served at this URL.",
     "rails": [
       {
         "rail": "evm",
-        "network": "base-sepolia",
-        "mainnet": "base",
+        "network": "eip155:84532",
+        "mainnet": "eip155:8453",
         "asset": "USDC",
         "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-        "facilitator": "https://x402.org/facilitator",
         "signing": "EIP-3009 transferWithAuthorization"
       },
       {
         "rail": "solana",
-        "network": "solana",
-        "devnet": "solana-devnet",
+        "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
         "asset": "USDC",
         "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-        "facilitator": "https://facilitator.payai.network",
-        "signing": "SPL transferChecked"
+        "signing": "SPL transferChecked",
+        "mainnet": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
       }
     ]
   }

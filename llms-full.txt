@@ -31,16 +31,16 @@ PRIVATE_KEY=0x... npm run client
 
 ## Payment requirements
 
-`POST /enroll/:classId` costs `$0.05` (50000 atomic USDC). The unpaid response is `402` with `x402Version: 1`, scheme `exact`, `maxTimeoutSeconds: 300` and one `accepts` entry per rail. Read from `src/payments.ts`:
+`POST /enroll/:classId` costs `$0.05` (50000 atomic USDC). The unpaid response is `402` with the x402 v2 `PaymentRequired` object in the base64 `PAYMENT-REQUIRED` header and as the JSON body: `x402Version: 2`, a `resource` object, and one `accepts` entry per rail (scheme `exact`, CAIP-2 `network`, `amount`, `maxTimeoutSeconds: 300`). Pay by retrying with `PAYMENT-SIGNATURE`; the receipt comes back in `PAYMENT-RESPONSE`. A v1 `X-PAYMENT` payload gets a 402 asking for `PAYMENT-SIGNATURE`. Read from `src/payments.ts` and `src/x402.ts`:
 
-| Rail | Network (default) | Facilitator (default) | Override |
-|---|---|---|---|
-| EVM | `base-sepolia` (testnet) | `https://x402.org/facilitator` | `NETWORK=base`, `FACILITATOR_URL` |
-| Solana | `solana` (**mainnet**) | `https://facilitator.payai.network` | `SOLANA_NETWORK=devnet`, `SOLANA_FACILITATOR_URL`, `SOLANA_RPC_URL` |
+| Rail | Network (default) | Override |
+|---|---|---|
+| EVM | `eip155:84532` (Base Sepolia, testnet) | `NETWORK=base` for `eip155:8453` (Base) |
+| Solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Solana Devnet, follows `NETWORK`) | `SOLANA_NETWORK` (`devnet`, `mainnet-beta` or a CAIP-2 id) |
 
-The rails do not default alike: Base starts on testnet, Solana starts on mainnet, and only the exact value `devnet` switches Solana (the `mainnet-beta` in `.env.example` is the same as unset). `payTo` defaults to the suite's public receive addresses (`PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS`); the server prints a note at startup while both are defaults.
+Both rails default to testnets: Solana follows the Base side unless `SOLANA_NETWORK` is set (Devnet next to Base Sepolia, mainnet next to Base). One facilitator verifies and settles both rails: `https://x402.org/facilitator` on testnets and `https://facilitator.payai.network` on mainnet unless `FACILITATOR_URL` is set. At startup the server reads the facilitator's `/supported` list and leaves out any rail it cannot settle; the Solana entry carries the facilitator's `extra.feePayer`, so buyers need USDC but no SOL. `payTo` defaults to the suite's public receive addresses (`PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS`); the server prints a note at startup while both are defaults.
 
-Unlike most services in the suite, this paywall settles last: it verifies the payment, runs the handler, and settles only if the handler answered `2xx`. A full class, a closed enrollment or an unknown class id is therefore never charged. If settlement fails after a seat was assigned, the seat is released.
+This paywall settles last (the x402 v2 default): it verifies the payment, runs the handler, and settles only if the handler answered `2xx`. A full class, a closed enrollment or an unknown class id is therefore never charged. If settlement fails after a seat was assigned, the seat is released.
 
 ## API
 
@@ -66,8 +66,9 @@ Class ids are `<templateId>@<YYYY-MM-DD>`, for example `vinyasa-am@2026-12-14`; 
 | `DATA_DIR` | `data` | Where `enrollments.json` is written |
 | `PUBLIC_BASE_URL` | request host | Origin used in QR verify URLs and the 402 `resource` |
 | `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` | suite public receive addresses | Where fees are paid |
-| `NETWORK`, `SOLANA_NETWORK` | `base-sepolia`, `solana` (mainnet) | Payment networks |
-| `FACILITATOR_URL`, `SOLANA_FACILITATOR_URL`, `SOLANA_RPC_URL` | x402.org, PayAI, public Solana RPC | Facilitators and RPC |
+| `NETWORK`, `SOLANA_NETWORK` | `base-sepolia`; Solana follows (`devnet` with Base Sepolia, mainnet with Base) | Payment networks (v1 names or CAIP-2 ids; sent to buyers as CAIP-2) |
+| `FACILITATOR_URL` | x402.org on testnets, PayAI on mainnet | One facilitator for both rails |
+| `SOLANA_RPC_URL`, `SOLANA_DEVNET_RPC_URL` | public Solana mainnet / Devnet RPC | RPCs the browser checkout uses to build the Solana transfer |
 
 ## FAQ
 
@@ -105,7 +106,7 @@ Not safely. Enrollments live in one JSON file loaded into memory at start, so tw
 
 ### Which networks do I pay on, and which are real money?
 
-USDC on Base (`base-sepolia` by default) or Solana (`solana` mainnet by default). Set `SOLANA_NETWORK=devnet` for a safe first run. The default `payTo` addresses belong to the suite, not to you, so set your own before charging anyone.
+USDC on Base or Solana. Both default to testnets (Base Sepolia and Solana Devnet), so a first run moves no real money; `NETWORK=base` switches both to mainnet. The default `payTo` addresses belong to the suite, not to you, so set your own before charging anyone.
 
 ### Does it have a test suite?
 
